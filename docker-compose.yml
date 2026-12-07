@@ -1,6 +1,7 @@
 
 services:
   kafka:
+    container-name: kafka
     image: apache/kafka:4.3.2
     ports:
       - "9092:9092"
@@ -22,6 +23,7 @@ services:
       - churn
 
   nifi:
+    container-name: nifi
     image: apache/nifi:2.13.0
     ports:
       - "8443:8443"
@@ -42,6 +44,7 @@ services:
       - kafka
 
   spark-master:
+    container-name: spark-master
     image: apache/spark:4.0.1
     command:
       - /opt/spark/bin/spark-class
@@ -55,6 +58,7 @@ services:
       - churn
 
   spark-worker:
+    container-name: spark-worker
     image: apache/spark:4.0.1
     command:
       - /opt/spark/bin/spark-class
