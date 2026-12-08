@@ -15,7 +15,14 @@ from spark.processing.data_processing import (
     process_customer_stream,
     validate_customers,
 )
+from spark.analytics.churn_analytics import (
+    SUPPORT_WINDOW,
+    TREND_WINDOW,
+    churn_summary,
+    windowed_stats,
+)
 
+SHOW_PROCESSED = False   # True to print every enriched record
 SHOW_REJECTED = True
 
 
@@ -23,6 +30,7 @@ SHOW_REJECTED = True
 spark = SparkSession.builder \
     .appName("CustomerChurnStreaming") \
     .config("spark.sql.session.timeZone", "UTC") \
+    .config("spark.sql.shuffle.partitions", "4") \
     .getOrCreate()
 
 spark.sparkContext.setLogLevel("WARN")
@@ -36,16 +44,14 @@ customer_df = read_customer_stream(spark)
 processed_df = process_customer_stream(customer_df)
 
 
-# 4. Main output: valid, enriched customer records
-#    Expected columns: 23 original + churn_flag, days_since_signup,
-#    age_group, charge_category, support_category, usage_category,
-#    purchase_category  (30 total)
-processed_query = processed_df.writeStream \
-    .format("console") \
-    .outputMode("append") \
-    .option("truncate", "false") \
-    .queryName("processed_customers") \
-    .start()
+# 4. Optional: valid, enriched customer records (30 columns)
+if SHOW_PROCESSED:
+    processed_df.writeStream \
+        .format("console") \
+        .outputMode("append") \
+        .option("truncate", "false") \
+        .queryName("processed_customers") \
+        .start()
 
 
 # 5. Optional: rejected rows with rejection_reason (debug / report)
@@ -59,13 +65,37 @@ if SHOW_REJECTED:
         )
     )
 
-    rejected_query = rejected_df.writeStream \
+    rejected_df.writeStream \
         .format("console") \
         .outputMode("append") \
         .option("truncate", "false") \
         .queryName("rejected_customers") \
         .start()
 
-    rejected_query.awaitTermination()
-else:
-    processed_query.awaitTermination()
+
+# 6. Churn analytics
+def start_console_query(df, name, output_mode):
+    return df.writeStream \
+        .format("console") \
+        .outputMode(output_mode) \
+        .option("truncate", "false") \
+        .option("numRows", 200) \
+        .trigger(processingTime="20 seconds") \
+        .queryName(name) \
+        .start()
+
+
+start_console_query(
+    churn_summary(processed_df), "churn_summary", "complete")
+
+start_console_query(
+    windowed_stats(processed_df, SUPPORT_WINDOW),
+    "support_calls_over_time", "update")
+
+start_console_query(
+    windowed_stats(processed_df, TREND_WINDOW),
+    "churn_trend", "update")
+
+
+# 7. Keep the application running while any query is active
+spark.streams.awaitAnyTermination()
