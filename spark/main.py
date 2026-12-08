@@ -24,6 +24,7 @@ from spark.analytics.churn_analytics import (
 
 SHOW_PROCESSED = False   # True to print every enriched record
 SHOW_REJECTED = True
+SAVE_TO_MONGO = True
 
 
 # 1. Create Spark Session
@@ -95,6 +96,19 @@ start_console_query(
 start_console_query(
     windowed_stats(processed_df, TREND_WINDOW),
     "churn_trend", "update")
+
+
+if SAVE_TO_MONGO:
+    from spark.database.database_writer import start_mongo_sinks
+
+    start_mongo_sinks(
+        processed_df=processed_df,
+        summary_df=churn_summary(processed_df),
+        window_dfs={
+            "support_calls": windowed_stats(processed_df, SUPPORT_WINDOW),
+            "churn_trend": windowed_stats(processed_df, TREND_WINDOW),
+        },
+    )
 
 
 # 7. Keep the application running while any query is active
